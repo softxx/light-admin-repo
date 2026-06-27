@@ -1,0 +1,75 @@
+<?php
+
+namespace app;
+
+use core\exception\FailedException;
+use core\facade\Json;
+use think\db\exception\DataNotFoundException;
+use think\db\exception\ModelNotFoundException;
+use think\exception\Handle;
+use think\exception\HttpException;
+use think\exception\HttpResponseException;
+use think\exception\ValidateException;
+use think\Response;
+use Throwable;
+
+/**
+ * 应用异常处理类
+ */
+class ExceptionHandle extends Handle
+{
+    /**
+     * 不需要记录信息（日志）的异常类列表
+     * @var array
+     */
+    protected $ignoreReport = [
+        HttpException::class,
+        HttpResponseException::class,
+        ModelNotFoundException::class,
+        DataNotFoundException::class,
+        ValidateException::class,
+        FailedException::class,
+    ];
+
+    public function report(Throwable $exception): void
+    {
+        parent::report($exception);
+    }
+
+    public function render($request, Throwable $e): Response
+    {
+        if ($e instanceof HttpResponseException) {
+            return $e->getResponse();
+        }
+
+        if ($e instanceof FailedException) {
+            return $this->toHttpResponse(fn() => $e->render());
+        }
+
+        if ($e instanceof ValidateException) {
+            return $this->toHttpResponse(fn() => Json::error($e->getError()));
+        }
+
+        if ($request instanceof Request && $request->isEncryptedRequest()) {
+            return $this->toHttpResponse(
+                fn() => Json::result(
+                    [],
+                    0,
+                    app()->isDebug() ? $e->getMessage() : config('app.error_message'),
+                    500
+                )
+            );
+        }
+
+        return parent::render($request, $e);
+    }
+
+    private function toHttpResponse(callable $resolver): Response
+    {
+        try {
+            return $resolver();
+        } catch (HttpResponseException $exception) {
+            return $exception->getResponse();
+        }
+    }
+}
